@@ -32,9 +32,11 @@ jobs:
         run: |
           if [[ "${GITHUB_REF_NAME}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "is_semver=true" >> "$GITHUB_OUTPUT"
-            # A prerelease (1.0.0-rc.1) goes out under the "next" dist-tag: npm refuses one without a tag, and it must
-            # never become what a plain npm install picks.
-            if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            # npm refuses a prerelease (1.0.0-rc.1) without a tag. While no stable version exists, the newest
+            # prerelease is what the package is, so it goes out as "latest"; once a stable one is "latest", a
+            # prerelease goes out as "next" and never becomes what a plain npm install picks.
+            CURRENT_LATEST=$(npm view "$(node -p "require('./package.json').name")" dist-tags.latest 2>/dev/null || true)
+            if [[ "${GITHUB_REF_NAME}" == *-* && -n "${CURRENT_LATEST}" && "${CURRENT_LATEST}" != *-* ]]; then
               echo "dist_tag=next" >> "$GITHUB_OUTPUT"
             else
               echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
