@@ -1,0 +1,101 @@
+@startuml route-auth
+skinparam shadowing false
+skinparam defaultFontSize 13
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #555555
+skinparam ActivityDiamondBackgroundColor #F4F4F4
+skinparam PartitionBorderColor #888888
+title check(request, rule): authenticate(request), then authorize(caller, rule)
+
+start
+:A request reaches a guarded route;
+
+partition "authenticate: the key first, then a signature, then the internal door" {
+  if (x-api-key (or apiKeys.header)\nnon-empty once trimmed?) then (yes)
+    if (API-key door configured?) then (no)
+      #FFDDDD:401 API_KEY_INVALID;
+      stop
+    endif
+    :parseApiKey(presented): split on the last dot;
+    if (no dot, or an empty side?) then (yes)
+      #FFDDDD:401 API_KEY_INVALID;
+      stop
+    endif
+    :store.findByPrefix(prefix)\n(a store error propagates unchanged);
+    if (unknown prefix, secret mismatch (constant time),\nrevoked, disabled, expired (expiresAt <= now)\nor address not in allowedIps?) then (yes)
+      #FFDDDD:401 API_KEY_INVALID\none answer for every reason;
+      stop
+    endif
+    if (ownerId is null?) then (yes)
+      #FFDDDD:403 API_KEY_WITHOUT_ACCOUNT;
+      stop
+    endif
+    :caller = { via: "api-key", keyId, keyName,\nkeyPrefix, accountId };
+  elseif (x-client-id and x-signature\nboth non-empty?) then (yes)
+    if (signed-call door configured?) then (no)
+      #FFDDDD:401 SIGNATURE_INVALID\nSigned calls are not accepted here;
+      stop
+    endif
+    :verifier.verifyHttpSignature(method, path, headers,\nrawBody ?? "", metadata { ip, ips, remoteAddress, forwardedFor });
+    if (threw an error with code and status 403?\n(duck-typed HmacAuthError)) then (yes)
+      #FFDDDD:403 SIGNATURE_REFUSED\nSigned call refused (<code>);
+      stop
+    endif
+    if (threw with status >= 500,\nor an error without code and status?) then (yes)
+      #FFF2CC:503 SIGNATURE_UNAVAILABLE;
+      stop
+    endif
+    if (threw with any other status?) then (yes)
+      #FFDDDD:401 SIGNATURE_INVALID\nInvalid signed call (<code>);
+      stop
+    endif
+    if (resolved clientId in allowedClientIds?) then (no)
+      #FFDDDD:403 SIGNED_CLIENT_NOT_ALLOWED;
+      stop
+    endif
+    :caller = { via: "hmac", clientId, fullAccess: true };
+  elseif (request.internal === true?\n(set by the application, never by the caller)) then (yes)
+    :caller = { via: "internal" };
+  else (nothing presented)
+    #FFDDDD:401 API_KEY_MISSING;
+    stop
+  endif
+}
+
+partition "authorize: the route's doors, then the key's rights" {
+  :doors = rule.doors ?? ["api-key", "hmac", "internal"];
+  if (caller's door in doors?) then (no)
+    if (doors is ["internal"] alone?) then (yes)
+      #FFDDDD:403 INTERNAL_ONLY;
+      stop
+    else (no)
+      #FFDDDD:403 DOOR_NOT_ALLOWED;
+      stop
+    endif
+  endif
+  if (caller.via?) then ("api-key")
+    if (failure memo of accountId:keyId\nstill standing?) then (yes)
+      #FFF2CC:503 ACCOUNT_RIGHTS_UNAVAILABLE\nthe resolver is not called;
+      stop
+    endif
+    :rights.rightsOf({ keyId, accountId })\nat every keyed call (a throw reads as null);
+    if (null?) then (yes)
+      :remember the failure for unreadableTtlMs (5000 ms)\nmemo bounded to 5000 entries, oldest dropped;
+      #FFF2CC:503 ACCOUNT_RIGHTS_UNAVAILABLE;
+      stop
+    endif
+    :delete the memo (nothing successful is cached)\neffective = granted also in account;
+    :missing = entryRights not in account,\nthen rule.rights not in effective;
+    if (missing empty?) then (no)
+      #FFDDDD:403 ACCOUNT_RIGHT_MISSING\nnames the missing rights;
+      stop
+    endif
+  else ("hmac" or "internal")
+    :every right: rule.rights not read;
+  endif
+}
+
+:request.routeCaller = caller;
+:the route runs;
+stop
+@enduml
