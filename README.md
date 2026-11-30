@@ -406,18 +406,18 @@ What the application plugs in (a door whose option is absent is closed):
 
 ### `@naskot/node-route-auth-core/nestjs`
 
-| Export                                                                   | What                                                                                                                                                            |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RouteAuthModule.forRoot(options)`                                       | Global module from plain `RouteAuthNestOptions`.                                                                                                                |
-| `RouteAuthModule.forRootAsync({ imports?, inject?, useFactory })`        | The same, its options built by a factory with injected providers.                                                                                               |
-| `RouteAuthService`                                                       | `requestOf(request)` (path `originalUrl ?? url`, raw body, addresses, `isInternal`), `authenticate`, `authorize`, `check`.                                      |
-| `RouteAuthGuard`                                                         | Reads the rule of the handler, else of the class, checks the call and sets `request.routeCaller`; a refusal becomes `HttpException({ code, message }, status)`. |
-| `RouteAuth(rule?)`                                                       | Sets the rule and applies the guard.                                                                                                                            |
-| `RequireRights(...rights)`                                               | `RouteAuth({ rights })`.                                                                                                                                        |
-| `InternalOnly()`                                                         | `RouteAuth({ doors: ["internal"] })`.                                                                                                                           |
-| `CurrentCaller()`                                                        | Parameter decorator: the `RouteCaller`.                                                                                                                         |
-| `ROUTE_AUTH`, `ROUTE_AUTH_NEST_OPTIONS`, `ROUTE_RULE_METADATA`           | Injection tokens of the core instance and of the options, metadata key of the rule.                                                                             |
-| `NestHttpRequest`, `RouteAuthNestOptions`, `RouteAuthModuleAsyncOptions` | The request shape read, `RouteAuthOptions` plus `isInternal?(request)`, and the options of `forRootAsync`.                                                      |
+| Export                                                                   | What                                                                                                                                                                                       |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `RouteAuthModule.forRoot(options)`                                       | Global module from plain `RouteAuthNestOptions`.                                                                                                                                           |
+| `RouteAuthModule.forRootAsync({ imports?, inject?, useFactory })`        | The same, its options built by a factory with injected providers.                                                                                                                          |
+| `RouteAuthService`                                                       | `requestOf(request)` (path `originalUrl ?? url`, raw body, addresses, `isInternal`), `authenticate`, `authorize`, `check`.                                                                 |
+| `RouteAuthGuard`                                                         | Reads the rule of the handler, else of the class, authenticates the call and sets `request.routeCaller`, then authorizes it; a refusal becomes `HttpException({ code, message }, status)`. |
+| `RouteAuth(rule?)`                                                       | Sets the rule and applies the guard.                                                                                                                                                       |
+| `RequireRights(...rights)`                                               | `RouteAuth({ rights })`.                                                                                                                                                                   |
+| `InternalOnly()`                                                         | `RouteAuth({ doors: ["internal"] })`.                                                                                                                                                      |
+| `CurrentCaller()`                                                        | Parameter decorator: the `RouteCaller`.                                                                                                                                                    |
+| `ROUTE_AUTH`, `ROUTE_AUTH_NEST_OPTIONS`, `ROUTE_RULE_METADATA`           | Injection tokens of the core instance and of the options, metadata key of the rule.                                                                                                        |
+| `NestHttpRequest`, `RouteAuthNestOptions`, `RouteAuthModuleAsyncOptions` | The request shape read, `RouteAuthOptions` plus `isInternal?(request)`, and the options of `forRootAsync`.                                                                                 |
 
 ### `@naskot/node-route-auth-core/nestjs/swagger`
 
@@ -502,6 +502,7 @@ the caller sent them. Give the library those bytes, never a re-serialised object
 
 - [`docs/nestjs.md`](./docs/nestjs.md): module, guard, decorators, Swagger.
 - [`docs/express.md`](./docs/express.md): middleware, internal door and raw body.
+- [`docs/release-notes/1.0.0-rc.2.md`](./docs/release-notes/1.0.0-rc.2.md): what 1.0.0-rc.2 fixes.
 - [`docs/release-notes/1.0.0-rc.1.md`](./docs/release-notes/1.0.0-rc.1.md): what 1.0.0-rc.1 brings and what it replaces.
 - [`docs/architecture.md`](./docs/architecture.md): the doors, their order, the intersection, the memo.
 - [`docs/wire-contract.md`](./docs/wire-contract.md): headers, statuses, codes and messages.

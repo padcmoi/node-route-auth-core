@@ -1,6 +1,6 @@
 {
   "name": "@naskot/node-route-auth-core",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "description": "Route auth core for Node.js APIs: each route takes an API key, held to its own ACL (rights ticked one by one, never above its owner's account), or an HMAC signed call with full rights through @naskot/node-hmac-auth-core. Framework-agnostic core, NestJS decorator and injectable service, storage left to the app.",
   "license": "MIT",
   "type": "module",

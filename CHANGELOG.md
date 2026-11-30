@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.0.0-rc.2] - 2026-11-30
+
+### Fixed
+
+- `RouteAuthGuard` puts the caller on `request.routeCaller` before it checks the route's rule, so a call refused for a right or a door still names who was refused.
+
 ## [1.0.0-rc.1] - 2026-11-30
 
 First release: one route = an API key, held to its own ACL and never above its account, OR an HMAC signed call with full rights, OR the application's internal door.
