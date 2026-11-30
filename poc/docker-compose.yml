@@ -1,0 +1,63 @@
+name: node-route-auth-core-poc
+
+# POC-only values, shared by the target (which stores the hashes of the secrets) and the client (which presents them).
+x-poc-secrets: &poc-secrets
+  HMAC_SECRET_TOKEN: "poc-only-hmac-pepper-do-not-reuse"
+  SVC_APP_SECRET: "poc-only-svc-app-secret-do-not-reuse"
+  OTHER_APP_SECRET: "poc-only-other-app-secret-do-not-reuse"
+  POC_KEY_SAME: "pk_same.poc-only-key-same-secret"
+  POC_KEY_LESS: "pk_less.poc-only-key-less-secret"
+  POC_KEY_MORE: "pk_more.poc-only-key-more-secret"
+  POC_KEY_ORPHAN: "pk_orphan.poc-only-key-orphan-secret"
+
+services:
+  redis:
+    image: redis:7-alpine
+    networks: [pocnet]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  target:
+    build:
+      context: ..
+      dockerfile: poc/target/Dockerfile
+    environment:
+      <<: *poc-secrets
+      PORT: "3000"
+      INTERNAL_PORT: "3001"
+      REDIS_URL: "redis://redis:6379"
+      HMAC_NAMESPACE: "route-auth-poc"
+      API_KEY_PEPPER: "poc-only-api-key-pepper-do-not-reuse"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks: [pocnet]
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'node -e "fetch(''http://localhost:''+process.env.PORT+''/health'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  client:
+    build:
+      context: ..
+      dockerfile: poc/client/Dockerfile
+    environment:
+      <<: *poc-secrets
+      TARGET_BASE_URL: "http://target:3000"
+      TARGET_INTERNAL_URL: "http://target:3001"
+    depends_on:
+      target:
+        condition: service_healthy
+    networks: [pocnet]
+    restart: "no"
+
+networks:
+  pocnet:

@@ -1,0 +1,17 @@
+{
+  "name": "poc-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@naskot/node-hmac-auth-core": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.6.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3"
+  }
+}
