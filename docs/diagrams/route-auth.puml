@@ -62,6 +62,8 @@ partition "authenticate: the key first, then a signature, then the internal door
   endif
 }
 
+:NestJS guard: request.routeCaller = caller\n(before authorize: a refusal below still names its caller);
+
 partition "authorize: the route's doors, then the key's rights" {
   :doors = rule.doors ?? ["api-key", "hmac", "internal"];
   if (caller's door in doors?) then (no)
@@ -95,7 +97,7 @@ partition "authorize: the route's doors, then the key's rights" {
   endif
 }
 
-:request.routeCaller = caller;
+:Express middleware: req.routeCaller = caller;
 :the route runs;
 stop
 @enduml

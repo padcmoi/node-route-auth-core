@@ -28,7 +28,11 @@ export class RouteAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<NestHttpRequest>();
     if (checkedRequests.has(request)) return true;
     try {
-      request.routeCaller = await this.service.check(this.service.requestOf(request), rule);
+      const caller = await this.service.authenticate(this.service.requestOf(request));
+      // Left on the request before the route's rule is checked, so a refusal for a right or a door still names who
+      // was refused (an access trail reads it).
+      request.routeCaller = caller;
+      await this.service.authorize(caller, rule);
       checkedRequests.add(request);
     } catch (error) {
       if (isRouteAuthError(error)) {

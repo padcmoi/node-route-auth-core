@@ -28,7 +28,7 @@ src/
     tokens.ts         ROUTE_AUTH, ROUTE_AUTH_NEST_OPTIONS, ROUTE_RULE_METADATA.
     request.ts        NestHttpRequest, RouteAuthNestOptions (adds isInternal).
     route-auth.service.ts   RouteAuthService: builds the core request, delegates to the core.
-    route-auth.guard.ts     RouteAuthGuard: reads the rule, checks, sets request.routeCaller.
+    route-auth.guard.ts     RouteAuthGuard: reads the rule, authenticates, sets request.routeCaller, authorizes.
     decorators.ts     RouteAuth, RequireRights, InternalOnly, CurrentCaller.
     route-auth.module.ts    RouteAuthModule.forRoot / forRootAsync (global).
     index.ts          The NestJS entry point.
@@ -82,9 +82,12 @@ to the internal door, and a refused signature never does either.
 
 `check(request, rule)` is `authenticate` then `authorize`, in that order: an unknown key is a 401 before the route
 says it is not for it (403). The NestJS guard and the Express middleware are thin: they build the core request
-(path = `originalUrl ?? url`, the raw body, the client addresses, the internal flag), call `check`, put the caller on
-`request.routeCaller`, and turn a `RouteAuthError` into the answer `{ code, message }` with its status. Any other
-error goes on to the framework (rethrown by the guard, `next(error)` in the middleware).
+(path = `originalUrl ?? url`, the raw body, the client addresses, the internal flag), put the caller on
+`request.routeCaller`, and turn a `RouteAuthError` into the answer `{ code, message }` with its status. The middleware
+calls `check` and puts the caller there once it passed. The guard calls `authenticate`, puts the caller there, then
+calls `authorize`, so a call `authorize` refuses (`ACCOUNT_RIGHT_MISSING`, `ACCOUNT_RIGHTS_UNAVAILABLE`,
+`INTERNAL_ONLY`, `DOOR_NOT_ALLOWED`) still names its caller, for an access trail that reads it. Any other error goes
+on to the framework (rethrown by the guard, `next(error)` in the middleware).
 
 `authorize(caller, rule)`:
 

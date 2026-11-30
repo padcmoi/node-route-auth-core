@@ -43,14 +43,18 @@ const keyCaller: RouteCaller = {
   accountId: "account-1",
 };
 
+const rightMissing = "This key does not hold reports.export: its account lacks it, or it was not granted to the key";
+
+// `authorize` lets the caller in unless a test refuses it.
 function fakeCore() {
-  const check = vi.fn<RouteAuthCore["check"]>();
+  const authenticate = vi.fn<RouteAuthCore["authenticate"]>();
+  const authorize = vi.fn<RouteAuthCore["authorize"]>(() => Promise.resolve());
   const core = {
-    authenticate: vi.fn<RouteAuthCore["authenticate"]>(),
-    authorize: vi.fn<RouteAuthCore["authorize"]>(),
-    check,
+    authenticate,
+    authorize,
+    check: vi.fn<RouteAuthCore["check"]>(),
   } satisfies RouteAuthCore;
-  return { core, check };
+  return { core, authenticate, authorize };
 }
 
 // Built by the container rather than by hand: the explicit @Inject tokens are part of what is tested.
@@ -93,22 +97,56 @@ function httpExceptionOf(error: unknown) {
 
 describe("RouteAuthGuard", () => {
   it("lets the caller through and leaves it on the request for the route", async () => {
-    const { core, check } = fakeCore();
-    check.mockResolvedValue(keyCaller);
+    const { core, authenticate, authorize } = fakeCore();
+    authenticate.mockResolvedValue(keyCaller);
     const guard = await guardOver(core);
     const request = nestRequest({ headers: { "x-api-key": "rk_live_ab12.secret" } });
 
     await expect(guard.canActivate(contextOf(request, ReportsController, ReportsController.prototype.list))).resolves.toBe(true);
 
     expect(request.routeCaller).toEqual(keyCaller);
-    expect(check).toHaveBeenCalledTimes(1);
+    expect(authenticate).toHaveBeenCalledTimes(1);
+    expect(authorize).toHaveBeenCalledTimes(1);
+    expect(authorize.mock.lastCall?.[0]).toBe(keyCaller);
+  });
+
+  // An access trail reads the caller of a refused call too: a key refused for a right is still named.
+  it("leaves the authenticated caller on a request the rule refuses, and answers 403", async () => {
+    const { core, authenticate, authorize } = fakeCore();
+    authenticate.mockResolvedValue(keyCaller);
+    authorize.mockRejectedValue(new RouteAuthError("ACCOUNT_RIGHT_MISSING", rightMissing));
+    const guard = await guardOver(core);
+    const request = nestRequest({ headers: { "x-api-key": "rk_live_ab12.secret" } });
+
+    const exception = httpExceptionOf(
+      await refusalOf(guard, contextOf(request, ReportsController, ReportsController.prototype.download))
+    );
+
+    expect(exception.getStatus()).toBe(403);
+    expect(exception.getResponse()).toEqual({ code: "ACCOUNT_RIGHT_MISSING", message: rightMissing });
+    expect(request.routeCaller).toEqual(keyCaller);
+  });
+
+  it("leaves no caller on a request refused before its caller is known", async () => {
+    const { core, authenticate, authorize } = fakeCore();
+    authenticate.mockRejectedValue(new RouteAuthError("API_KEY_INVALID", "Invalid API key"));
+    const guard = await guardOver(core);
+    const request = nestRequest({ headers: { "x-api-key": "bad.key" } });
+
+    const exception = httpExceptionOf(
+      await refusalOf(guard, contextOf(request, ReportsController, ReportsController.prototype.download))
+    );
+
+    expect(exception.getStatus()).toBe(401);
+    expect(request.routeCaller).toBeUndefined();
+    expect(authorize).not.toHaveBeenCalled();
   });
 
   // RouteAuth on the controller and RequireRights on the handler put the guard on the request twice: checking again
   // would spend a signed call's nonce a second time.
   it("checks a request once when the guard is declared on the controller and on the handler", async () => {
-    const { core, check } = fakeCore();
-    check.mockResolvedValue({ via: "hmac", clientId: "svc_app", fullAccess: true });
+    const { core, authenticate, authorize } = fakeCore();
+    authenticate.mockResolvedValue({ via: "hmac", clientId: "svc_app", fullAccess: true });
     const guard = await guardOver(core);
     const request = nestRequest({ headers: { "x-client-id": "svc_app", "x-signature": "abc" } });
     const context = contextOf(request, ReportsController, ReportsController.prototype.download);
@@ -116,28 +154,44 @@ describe("RouteAuthGuard", () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
     await expect(guard.canActivate(context)).resolves.toBe(true);
 
-    expect(check).toHaveBeenCalledTimes(1);
+    expect(authenticate).toHaveBeenCalledTimes(1);
+    expect(authorize).toHaveBeenCalledTimes(1);
     expect(request.routeCaller).toEqual({ via: "hmac", clientId: "svc_app", fullAccess: true });
   });
 
+  // A request is remembered only once its rule let it in: refused for its key, or for its rights once its key is
+  // known, it is checked again and refused again.
   it("checks a refused request again, never letting it through on a second run", async () => {
-    const { core, check } = fakeCore();
-    check.mockRejectedValue(new RouteAuthError("API_KEY_INVALID", "Invalid API key"));
+    const { core, authenticate, authorize } = fakeCore();
+    authenticate.mockRejectedValue(new RouteAuthError("API_KEY_INVALID", "Invalid API key"));
     const guard = await guardOver(core);
-    const context = contextOf(
+    const badKey = contextOf(
       nestRequest({ headers: { "x-api-key": "bad.key" } }),
       ReportsController,
       ReportsController.prototype.download
     );
 
-    expect(httpExceptionOf(await refusalOf(guard, context)).getStatus()).toBe(401);
-    expect(httpExceptionOf(await refusalOf(guard, context)).getStatus()).toBe(401);
-    expect(check).toHaveBeenCalledTimes(2);
+    expect(httpExceptionOf(await refusalOf(guard, badKey)).getStatus()).toBe(401);
+    expect(httpExceptionOf(await refusalOf(guard, badKey)).getStatus()).toBe(401);
+    expect(authenticate).toHaveBeenCalledTimes(2);
+
+    authenticate.mockResolvedValue(keyCaller);
+    authorize.mockRejectedValue(new RouteAuthError("ACCOUNT_RIGHT_MISSING", rightMissing));
+    const lackingRight = contextOf(
+      nestRequest({ headers: { "x-api-key": "rk_live_ab12.secret" } }),
+      ReportsController,
+      ReportsController.prototype.download
+    );
+
+    expect(httpExceptionOf(await refusalOf(guard, lackingRight)).getStatus()).toBe(403);
+    expect(httpExceptionOf(await refusalOf(guard, lackingRight)).getStatus()).toBe(403);
+    expect(authenticate).toHaveBeenCalledTimes(4);
+    expect(authorize).toHaveBeenCalledTimes(2);
   });
 
-  it("hands the core the request as the library reads it", async () => {
-    const { core, check } = fakeCore();
-    check.mockResolvedValue(keyCaller);
+  it("hands authenticate the request as the library reads it", async () => {
+    const { core, authenticate } = fakeCore();
+    authenticate.mockResolvedValue(keyCaller);
     const guard = await guardOver(core);
     const headers = { "content-type": "application/json", "x-api-key": "rk_live_ab12.secret" };
     const request = nestRequest({
@@ -153,7 +207,7 @@ describe("RouteAuthGuard", () => {
 
     await guard.canActivate(contextOf(request, ReportsController, ReportsController.prototype.download));
 
-    expect(check.mock.lastCall?.[0]).toEqual({
+    expect(authenticate.mock.lastCall?.[0]).toEqual({
       method: "POST",
       path: "/api/reports/download?format=csv",
       headers,
@@ -168,57 +222,59 @@ describe("RouteAuthGuard", () => {
     const bare = nestRequest({ url: "/reports?page=2" });
     await guard.canActivate(contextOf(bare, ReportsController, ReportsController.prototype.list));
 
-    expect(check.mock.lastCall?.[0].path).toBe("/reports?page=2");
+    expect(authenticate.mock.lastCall?.[0].path).toBe("/reports?page=2");
   });
 
-  it("reads the rule of the route first, then the one of its controller, else none", async () => {
-    const { core, check } = fakeCore();
-    check.mockResolvedValue(keyCaller);
+  it("hands authorize the rule of the route first, then the one of its controller, else none", async () => {
+    const { core, authenticate, authorize } = fakeCore();
+    authenticate.mockResolvedValue(keyCaller);
     const guard = await guardOver(core);
 
     await guard.canActivate(contextOf(nestRequest(), ReportsController, ReportsController.prototype.download));
-    expect(check.mock.lastCall?.[1]).toEqual({ rights: ["reports.export"] });
+    expect(authorize.mock.lastCall?.[1]).toEqual({ rights: ["reports.export"] });
 
     await guard.canActivate(contextOf(nestRequest(), ReportsController, ReportsController.prototype.list));
-    expect(check.mock.lastCall?.[1]).toEqual({ rights: ["reports.read"] });
+    expect(authorize.mock.lastCall?.[1]).toEqual({ rights: ["reports.read"] });
 
     await guard.canActivate(contextOf(nestRequest(), HealthController, HealthController.prototype.ping));
-    expect(check.mock.lastCall?.[1]).toEqual({});
+    expect(authorize.mock.lastCall?.[1]).toEqual({});
   });
 
-  const refusals: { code: RouteAuthCode; status: number; message: string }[] = [
-    { code: "API_KEY_MISSING", status: 401, message: "Missing API key or signed call" },
-    {
-      code: "ACCOUNT_RIGHT_MISSING",
-      status: 403,
-      message: "This key does not hold reports.export: its account lacks it, or it was not granted to the key",
-    },
+  // Each refusal thrown where the core throws it: who is calling first, then what the route lets that caller do.
+  const refusals: { code: RouteAuthCode; status: number; message: string; thrownBy: "authenticate" | "authorize" }[] = [
+    { code: "API_KEY_MISSING", status: 401, message: "Missing API key or signed call", thrownBy: "authenticate" },
+    { code: "ACCOUNT_RIGHT_MISSING", status: 403, message: rightMissing, thrownBy: "authorize" },
     {
       code: "ACCOUNT_RIGHTS_UNAVAILABLE",
       status: 503,
       message: "The rights of the account behind this key could not be read: call again later",
+      thrownBy: "authorize",
     },
   ];
 
-  it.each(refusals)("answers $code with $status and the body { code, message }", async ({ code, status, message }) => {
-    const { core, check } = fakeCore();
-    check.mockRejectedValue(new RouteAuthError(code, message));
+  it.each(refusals)("answers $code with $status and the body { code, message }", async ({ code, status, message, thrownBy }) => {
+    const { core, authenticate, authorize } = fakeCore();
+    const refusal = new RouteAuthError(code, message);
+    if (thrownBy === "authenticate") {
+      authenticate.mockRejectedValue(refusal);
+    } else {
+      authenticate.mockResolvedValue(keyCaller);
+      authorize.mockRejectedValue(refusal);
+    }
     const guard = await guardOver(core);
-    const request = nestRequest();
 
     const exception = httpExceptionOf(
-      await refusalOf(guard, contextOf(request, ReportsController, ReportsController.prototype.download))
+      await refusalOf(guard, contextOf(nestRequest(), ReportsController, ReportsController.prototype.download))
     );
 
     expect(exception.getStatus()).toBe(status);
     expect(exception.getResponse()).toEqual({ code, message });
-    expect(request.routeCaller).toBeUndefined();
   });
 
   it("lets any other error through unchanged", async () => {
-    const { core, check } = fakeCore();
+    const { core, authenticate } = fakeCore();
     const failure = new Error("The key store does not answer");
-    check.mockRejectedValue(failure);
+    authenticate.mockRejectedValue(failure);
     const guard = await guardOver(core);
     const request = nestRequest();
 
@@ -230,8 +286,8 @@ describe("RouteAuthGuard", () => {
   });
 
   it("asks the application whether the call came through its internal door", async () => {
-    const { core, check } = fakeCore();
-    check.mockResolvedValue({ via: "internal" });
+    const { core, authenticate } = fakeCore();
+    authenticate.mockResolvedValue({ via: "internal" });
     const isInternal = vi.fn((request: NestHttpRequest) => request.headers["x-stack-door"] === "internal");
     const guard = await guardOver(core, { isInternal });
     const inside = nestRequest({ headers: { "x-stack-door": "internal" } });
@@ -239,23 +295,23 @@ describe("RouteAuthGuard", () => {
 
     await guard.canActivate(contextOf(inside, HealthController, HealthController.prototype.ping));
     expect(isInternal).toHaveBeenLastCalledWith(inside);
-    expect(check.mock.lastCall?.[0].internal).toBe(true);
+    expect(authenticate.mock.lastCall?.[0].internal).toBe(true);
     expect(inside.routeCaller).toEqual({ via: "internal" });
 
     await guard.canActivate(contextOf(outside, HealthController, HealthController.prototype.ping));
     expect(isInternal).toHaveBeenLastCalledWith(outside);
-    expect(check.mock.lastCall?.[0].internal).toBe(false);
+    expect(authenticate.mock.lastCall?.[0].internal).toBe(false);
   });
 
   it("never takes a call for an internal one when the application says nothing", async () => {
-    const { core, check } = fakeCore();
-    check.mockResolvedValue(keyCaller);
+    const { core, authenticate } = fakeCore();
+    authenticate.mockResolvedValue(keyCaller);
     const guard = await guardOver(core);
 
     await guard.canActivate(
       contextOf(nestRequest({ headers: { "x-stack-door": "internal" } }), HealthController, HealthController.prototype.ping)
     );
 
-    expect(check.mock.lastCall?.[0].internal).toBe(false);
+    expect(authenticate.mock.lastCall?.[0].internal).toBe(false);
   });
 });

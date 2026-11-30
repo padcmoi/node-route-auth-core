@@ -423,12 +423,12 @@ providers from a plain value (a test module over in-memory fakes, say).
 
 ## 3) What the module provides and exports
 
-| Token                     | What it holds                                                                                           | Built from                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `ROUTE_AUTH_NEST_OPTIONS` | The `RouteAuthNestOptions` the factory returned (`forRoot`'s value).                                    | `useFactory`, `inject`                  |
-| `ROUTE_AUTH`              | The core, `createRouteAuth(options)`, typed `RouteAuth`: one per application, with its unreadable memo. | `ROUTE_AUTH_NEST_OPTIONS`               |
-| `RouteAuthService`        | The core, injectable: `requestOf(request)`, `authenticate`, `authorize`, `check`.                       | `ROUTE_AUTH`, `ROUTE_AUTH_NEST_OPTIONS` |
-| `RouteAuthGuard`          | The guard the decorators apply: reads the rule, checks the call, leaves the caller on the request.      | `Reflector`, `RouteAuthService`         |
+| Token                     | What it holds                                                                                                                 | Built from                              |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `ROUTE_AUTH_NEST_OPTIONS` | The `RouteAuthNestOptions` the factory returned (`forRoot`'s value).                                                          | `useFactory`, `inject`                  |
+| `ROUTE_AUTH`              | The core, `createRouteAuth(options)`, typed `RouteAuth`: one per application, with its unreadable memo.                       | `ROUTE_AUTH_NEST_OPTIONS`               |
+| `RouteAuthService`        | The core, injectable: `requestOf(request)`, `authenticate`, `authorize`, `check`.                                             | `ROUTE_AUTH`, `ROUTE_AUTH_NEST_OPTIONS` |
+| `RouteAuthGuard`          | The guard the decorators apply: reads the rule, authenticates the call, leaves the caller on the request, then authorizes it. | `Reflector`, `RouteAuthService`         |
 
 All four are exported, and the module is **global** (`global: true`): register it once, in the root module, and any
 module injects them without importing `RouteAuthModule`. The decorators rely on it: `@RouteAuth()` writes the route's

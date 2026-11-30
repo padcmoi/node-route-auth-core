@@ -430,9 +430,11 @@ instead of wrapping it in `{ rights }`. Both sides ship in the same commit: the 
   (`svc_app`) opens every route that keeps the default doors, with every right and no account. A route closes it with
   `doors`.
 - **`API_KEY_MISSING`** keeps its code; its message becomes `Missing API key or signed call`.
-- **The access trail.** `RouteAuthGuard` sets `request.routeCaller` once `check` passed. A keyed call refused after
-  its key was recognised (`API_KEY_WITHOUT_ACCOUNT`, `ACCOUNT_RIGHT_MISSING`, `ACCOUNT_RIGHTS_UNAVAILABLE`) is now
-  written without the key's id and name, where `ApiKeyGuard` had put them on the request first.
+- **The access trail.** `RouteAuthGuard` sets `request.routeCaller` as soon as the caller is known, before the route's
+  rule is checked: a keyed call refused at that check (`ACCOUNT_RIGHT_MISSING`, `ACCOUNT_RIGHTS_UNAVAILABLE`,
+  `INTERNAL_ONLY`) is written with the key's id and name, as `ApiKeyGuard` wrote it. A key whose account is gone
+  (`API_KEY_WITHOUT_ACCOUNT`) is refused before the library has a caller: its row is now written without the key's id
+  and name, where `ApiKeyGuard` had put them on the request first.
 - **`audit.service.ts`** skips rows with no key id from an internal address: a signed call from inside the docker
   network now has no key id either, and is skipped the same way.
 - **Swagger.** The rights of a route are named under its 403 instead of in an extra paragraph of its description, and

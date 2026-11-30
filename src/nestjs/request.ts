@@ -12,7 +12,7 @@ export interface NestHttpRequest {
   ip?: string;
   ips?: string[];
   socket?: { remoteAddress?: string };
-  /** Left by the guard once the call is let in; read it with `@CurrentCaller()`. */
+  /** Left by the guard once the caller is known, before the route's rule is checked; read it with `@CurrentCaller()`. */
   routeCaller?: RouteCaller;
 }
 
