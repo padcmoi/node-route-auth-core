@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The Swagger helpers document the API key alone, a call cannot be signed from Swagger UI, and add their refusals to a route's own responses instead of replacing them; `SIGNED_CALL_SCHEME` and `routeAuthSecuritySchemes().signedCall` are removed _(nestjs)_ [6e1eb29](https://github.com/padcmoi/node-route-auth-core/commit/6e1eb29a13eb5990e5f8b2ba8beb662429406503) (01-12-2026)
+- The documentation shows the API key alone in Swagger, says that a route taking a file cannot verify a signed call, gives the manager's rights answer as it is, and describes the boilerplate migration as the boilerplate lives it _(docs)_ [cadcc70](https://github.com/padcmoi/node-route-auth-core/commit/cadcc70f704505c632499d8f86763eb0e6e426d3) (01-12-2026)
+
 ## [1.0.0-rc.2] - 2026-11-30
 
 ### Fixed
