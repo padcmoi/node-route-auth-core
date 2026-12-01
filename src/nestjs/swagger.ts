@@ -1,47 +1,22 @@
 // The OpenAPI side of the NestJS adapter, its own entry point so an application without @nestjs/swagger never loads
-// it. A route is documented from the very rule that guards it: the schemes that open it, either one, and every
-// refusal it may answer, each led by the code a console translates.
+// it. A route is documented from the very rule that guards it, for the API key alone: its scheme, and every refusal a
+// key may meet there, each led by the code a console translates. A call cannot be signed from Swagger UI: the signed
+// call is accepted wherever the rule lets it in, and left out of the document.
 
 import { applyDecorators } from "@nestjs/common";
-import {
-  ApiForbiddenResponse,
-  ApiSecurity,
-  ApiServiceUnavailableResponse,
-  ApiUnauthorizedResponse,
-  type DocumentBuilder,
-} from "@nestjs/swagger";
-import {
-  API_KEY_SCHEME,
-  DEFAULT_DOORS,
-  SIGNED_CALL_SCHEME,
-  routeAuthSecuritySchemes,
-  type Door,
-  type RouteAuthCode,
-  type RouteRule,
-} from "../index.js";
+import { ApiSecurity, type DocumentBuilder } from "@nestjs/swagger";
+import { API_KEY_SCHEME, DEFAULT_DOORS, routeAuthSecuritySchemes, type RouteAuthCode, type RouteRule } from "../index.js";
 import { RequireRights, RouteAuth } from "./decorators.js";
-
-const DOOR_NAMES = {
-  "api-key": "an API key",
-  hmac: "a signed call",
-  internal: "a call through the internal door",
-} satisfies Record<Door, string>;
 
 // The refusals whose wording does not depend on the route.
 const WORDING = {
-  API_KEY_MISSING: "neither an API key nor a signed call.",
+  API_KEY_MISSING: "no API key.",
   API_KEY_INVALID: "a malformed, unknown, wrong, disabled, revoked, expired or IP-refused key.",
-  SIGNATURE_INVALID:
-    "a signed call that does not verify (unknown client, bad signature, replay, clock skew, expired secret), " +
-    "or a signed call to an API that accepts none.",
   API_KEY_WITHOUT_ACCOUNT: "the account that created the key no longer exists.",
-  SIGNATURE_REFUSED:
-    "a signed call its verifier refuses on its own terms, such as from an address its credential is not allowed from.",
-  SIGNED_CLIENT_NOT_ALLOWED: "a valid signed call from a client id this API does not accept.",
   ACCOUNT_RIGHTS_UNAVAILABLE:
     "the rights of the account behind the key could not be read, and nothing was done: call again later.",
-  SIGNATURE_UNAVAILABLE: "the signature could not be checked, and nothing was done: call again later.",
   INTERNAL_ONLY: "the route is heard from inside the stack only.",
+  DOOR_NOT_ALLOWED: "the route does not accept an API key.",
 } satisfies Partial<Record<RouteAuthCode, string>>;
 
 const refusal = (code: RouteAuthCode, text: string) => `${code}: ${text}`;
@@ -60,44 +35,51 @@ function rightRefusal(rights: readonly string[]) {
   return refusal("ACCOUNT_RIGHT_MISSING", `${demanded}, or it was not granted to the key. Or ${entry}`);
 }
 
-// Only for a route that keeps a door shut; the test is the core's own, so the code documented is the code answered.
-function doorRefusals(doors: readonly Door[]) {
-  const shut = DEFAULT_DOORS.filter((door) => !doors.includes(door));
-  if (shut.length === 0) return [];
-  if (doors.length > 0 && doors.every((door) => door === "internal")) return [worded("INTERNAL_ONLY")];
+// The key @nestjs/swagger keeps the answers of a route under, written out: its root exports DECORATORS from 11.4.4 on.
+const API_RESPONSE_METADATA = "swagger/apiResponse";
 
-  return [refusal("DOOR_NOT_ALLOWED", `the route does not accept ${shut.map((door) => DOOR_NAMES[door]).join(" or ")}.`)];
+const objectOrNothing = (value: unknown) => (typeof value === "object" && value !== null ? value : undefined);
+
+// The refusals go into the description of the answer the route documents for that status, whatever else that answer
+// holds (its model above all) kept as it is, whichever decorator runs first. ApiResponse would write `type: undefined`
+// over the route's model.
+function alsoRefused(status: number, description: string) {
+  return (target: object, _key?: string | symbol, descriptor?: PropertyDescriptor) => {
+    const handler: unknown = descriptor?.value;
+    const holder = typeof handler === "function" ? handler : target;
+    const responses = objectOrNothing(Reflect.getMetadata(API_RESPONSE_METADATA, holder));
+    const own = objectOrNothing(responses && Reflect.get(responses, status));
+    const before: unknown = own && Reflect.get(own, "description");
+    const joined = typeof before === "string" && before !== "" ? `${before}\n\n${description}` : description;
+
+    Reflect.defineMetadata(API_RESPONSE_METADATA, { ...responses, [status]: { ...own, description: joined } }, holder);
+  };
 }
 
 /**
- * The OpenAPI side of a route rule: a security requirement per door that a caller from outside comes through, and
- * every refusal the route may answer. Applied by `DocumentedRouteAuth`; on its own for a route guarded otherwise.
+ * The OpenAPI side of a route rule, for the API key alone: the key's security requirement when the rule opens its
+ * door, and every refusal a key may meet there. A route's own answer to one of these statuses keeps its model, the
+ * refusals added to its description. Applied by `DocumentedRouteAuth`; on its own for a route guarded otherwise.
  */
 export function ApiRouteAuth(rule: RouteRule = {}) {
   const doors = rule.doors ?? DEFAULT_DOORS;
   // Rights are read only for a key the route lets in: through a shut door it is refused before.
   const keyed = doors.includes("api-key");
+  // The test is the core's own, so the code documented is the code answered.
+  const internalOnly = doors.length > 0 && doors.every((door) => door === "internal");
 
   return applyDecorators(
-    // Two requirements rather than one holding both schemes: either one opens the route.
     ...(keyed ? [ApiSecurity(API_KEY_SCHEME)] : []),
-    ...(doors.includes("hmac") ? [ApiSecurity(SIGNED_CALL_SCHEME)] : []),
     // Who is calling is settled before the route's doors and rights: these hold whatever the rule.
-    ApiUnauthorizedResponse({
-      description: refusals(worded("API_KEY_MISSING"), worded("API_KEY_INVALID"), worded("SIGNATURE_INVALID")),
-    }),
-    ApiForbiddenResponse({
-      description: refusals(
+    alsoRefused(401, refusals(worded("API_KEY_MISSING"), worded("API_KEY_INVALID"))),
+    alsoRefused(
+      403,
+      refusals(
         worded("API_KEY_WITHOUT_ACCOUNT"),
-        ...(keyed ? [rightRefusal(rule.rights ?? [])] : []),
-        worded("SIGNATURE_REFUSED"),
-        worded("SIGNED_CLIENT_NOT_ALLOWED"),
-        ...doorRefusals(doors)
-      ),
-    }),
-    ApiServiceUnavailableResponse({
-      description: refusals(...(keyed ? [worded("ACCOUNT_RIGHTS_UNAVAILABLE")] : []), worded("SIGNATURE_UNAVAILABLE")),
-    })
+        keyed ? rightRefusal(rule.rights ?? []) : worded(internalOnly ? "INTERNAL_ONLY" : "DOOR_NOT_ALLOWED")
+      )
+    ),
+    ...(keyed ? [alsoRefused(503, worded("ACCOUNT_RIGHTS_UNAVAILABLE"))] : [])
   );
 }
 
@@ -115,10 +97,9 @@ export function DocumentedRequireRights(...rights: string[]) {
 }
 
 /**
- * Both schemes under the names the routes point at: the key and the signed call are each entered once, under
- * Authorize.
+ * The scheme of the API key under the name the routes point at, entered once under Authorize. It is the only one: a
+ * call cannot be signed from Swagger UI.
  */
 export function addRouteAuthSecuritySchemes(builder: DocumentBuilder, options?: { apiKeyHeader?: string }) {
-  const schemes = routeAuthSecuritySchemes(options);
-  return builder.addApiKey(schemes.apiKey, API_KEY_SCHEME).addApiKey(schemes.signedCall, SIGNED_CALL_SCHEME);
+  return builder.addApiKey(routeAuthSecuritySchemes(options).apiKey, API_KEY_SCHEME);
 }

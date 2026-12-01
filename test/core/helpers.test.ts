@@ -4,7 +4,6 @@ import {
   API_KEY_SCHEME,
   ROUTE_AUTH_CODES,
   RouteAuthError,
-  SIGNED_CALL_SCHEME,
   headerValue,
   hmacSha256PepperHasher,
   ipAllowed,
@@ -195,10 +194,9 @@ describe("isSignedRequest", () => {
 });
 
 describe("routeAuthSecuritySchemes", () => {
-  it("names the two schemes", () => {
+  it("names the one scheme, the API key's: a call cannot be signed from Swagger UI", () => {
     expect(API_KEY_SCHEME).toBe("apiKey");
-    expect(SIGNED_CALL_SCHEME).toBe("signedCall");
-    expect(new Set(Object.keys(routeAuthSecuritySchemes()))).toEqual(new Set([API_KEY_SCHEME, SIGNED_CALL_SCHEME]));
+    expect(Object.keys(routeAuthSecuritySchemes())).toEqual([API_KEY_SCHEME]);
   });
 
   it("documents the API key in the X-Api-Key header by default", () => {
@@ -209,18 +207,9 @@ describe("routeAuthSecuritySchemes", () => {
     }
   });
 
-  it("documents the API key in the header given, and leaves the signed call alone", () => {
+  it("documents the API key in the header given", () => {
     const schemes = routeAuthSecuritySchemes({ apiKeyHeader: "X-Service-Key" });
     expect(schemes.apiKey).toMatchObject({ type: "apiKey", in: "header", name: "X-Service-Key" });
-    expect(schemes.signedCall).toMatchObject({ type: "apiKey", in: "header", name: "x-client-id" });
-  });
-
-  it("documents a signed call under x-client-id, with its four headers", () => {
-    const { signedCall } = routeAuthSecuritySchemes();
-    expect(signedCall).toMatchObject({ type: "apiKey", in: "header", name: "x-client-id" });
-    for (const header of ["x-client-id", "x-timestamp", "x-nonce", "x-signature"]) {
-      expect(signedCall.description).toContain(header);
-    }
   });
 });
 
