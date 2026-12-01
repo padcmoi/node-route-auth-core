@@ -249,8 +249,11 @@ import { addRouteAuthSecuritySchemes, DocumentedRequireRights } from "@naskot/no
 const builder = addRouteAuthSecuritySchemes(new DocumentBuilder().setTitle("API"));
 const document = SwaggerModule.createDocument(app, builder.build());
 
-// On a route, @DocumentedRequireRights("orders:::read") guards it and documents its doors, rights and refusals.
+// On a route, @DocumentedRequireRights("orders:::read") guards it and documents the API key, its rights and refusals.
 ```
+
+The document shows the API key alone: a call cannot be signed from Swagger UI, so a signed call is accepted wherever
+the rule lets it in, and left out of the document.
 
 Full guide: [`docs/nestjs.md`](./docs/nestjs.md).
 
@@ -382,8 +385,8 @@ and [`docs/express.md`](./docs/express.md).
 | `ipAllowed(clientIp, allowList)`                  | Empty list: anywhere. `::ffff:` normalised, IPv4 CIDR blocks, IPv6 exact, malformed block size refused.                                                              |
 | `headerValue(headers, name)`                      | A header by its lower-cased name, the first value of an array, or `null`.                                                                                            |
 | `isSignedRequest(headers)`                        | `true` when `x-client-id` and `x-signature` are both non-empty.                                                                                                      |
-| `API_KEY_SCHEME`, `SIGNED_CALL_SCHEME`            | `"apiKey"` and `"signedCall"`: the OpenAPI security scheme names.                                                                                                    |
-| `routeAuthSecuritySchemes(options?)`              | Both OpenAPI schemes: the key header (`X-Api-Key`, or `apiKeyHeader`) and the four headers of a signed call.                                                         |
+| `API_KEY_SCHEME`                                  | `"apiKey"`: the name of the OpenAPI security scheme.                                                                                                                 |
+| `routeAuthSecuritySchemes(options?)`              | `{ apiKey }`, the OpenAPI scheme of the key: its header (`X-Api-Key`, or `apiKeyHeader`). A signed call has none: it cannot be made from Swagger UI.                 |
 
 Types: `Door`, `HeaderBag`, `RouteAuthRequest`, `ApiKeyRecord`, `ApiKeyStore`, `KeyRights`, `KeyRightsResolver`,
 `SignatureVerifier`, `ApiKeyDoorOptions`, `HmacDoorOptions`, `RouteAuthOptions`, `ApiKeyCaller`, `HmacCaller`,
@@ -421,12 +424,12 @@ What the application plugs in (a door whose option is absent is closed):
 
 ### `@naskot/node-route-auth-core/nestjs/swagger`
 
-| Export                                           | What                                                                                                                                                          |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ApiRouteAuth(rule?)`                            | One security requirement per open door (`apiKey`, `signedCall`: either one), plus the 401, 403 and 503 responses with their codes and the rights of the rule. |
-| `DocumentedRouteAuth(rule?)`                     | `RouteAuth(rule)` and `ApiRouteAuth(rule)` together.                                                                                                          |
-| `DocumentedRequireRights(...rights)`             | `RequireRights(...rights)`, documented the same way.                                                                                                          |
-| `addRouteAuthSecuritySchemes(builder, options?)` | Adds both security schemes to a `DocumentBuilder`; `apiKeyHeader` renames the key header.                                                                     |
+| Export                                           | What                                                                                                                                                                   |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ApiRouteAuth(rule?)`                            | The `apiKey` requirement when the key door is open, and the 401, 403 and 503 a key may get, with the rights of the rule; a signed call is accepted but not documented. |
+| `DocumentedRouteAuth(rule?)`                     | `RouteAuth(rule)` and `ApiRouteAuth(rule)` together.                                                                                                                   |
+| `DocumentedRequireRights(...rights)`             | `RequireRights(...rights)`, documented the same way.                                                                                                                   |
+| `addRouteAuthSecuritySchemes(builder, options?)` | Adds the `apiKey` scheme to a `DocumentBuilder`; `apiKeyHeader` renames the key header.                                                                                |
 
 ### `@naskot/node-route-auth-core/express`
 
@@ -489,8 +492,13 @@ the caller sent them. Give the library those bytes, never a re-serialised object
 
 - NestJS: `NestFactory.create(AppModule, { rawBody: true })`; the path read is `originalUrl ?? url`.
 - Express: `express.json({ verify: captureRawBody })`; the path read is `originalUrl`, so a mount prefix is covered.
-- Without a raw body the library hashes an empty body: a signed call carrying a body then fails with
-  `SIGNATURE_INVALID`.
+- Without a raw body the library hashes an empty body: a signed call that signed the body it carries then fails with
+  `SIGNATURE_INVALID`, and one signed over an empty body passes with a body nothing covers.
+- A file upload is never handed to the library. NestJS keeps on `request.rawBody` only what its JSON and URL-encoded
+  parsers (or one added with `app.useBodyParser(...)`) read, and a `FileInterceptor` reads the multipart body after
+  the guard; on Express, multer keeps no raw bytes. Give a route that takes a file `doors: ["api-key", "internal"]`: a
+  signed call is then refused either way, 401 `SIGNATURE_INVALID` when it signed its real body, 403 `DOOR_NOT_ALLOWED`
+  when it signed an empty one.
 
 ## Configuration rule
 

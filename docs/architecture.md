@@ -19,7 +19,7 @@ src/
     api-key.ts        parseApiKey, sha256PepperHasher, hmacSha256PepperHasher, secretMatches (constant time).
     ip.ts             ipAllowed: exact addresses, IPv4 CIDR, IPv6 exact, ::ffff: normalised, empty list = anywhere.
     headers.ts        headerValue, isSignedRequest.
-    openapi.ts        API_KEY_SCHEME, SIGNED_CALL_SCHEME, routeAuthSecuritySchemes.
+    openapi.ts        API_KEY_SCHEME, routeAuthSecuritySchemes: the API key's scheme, the only one documented.
     rights.ts         The rights reader: the resolver, the failure memo. Internal.
     signature.ts      The signed-call door: the verifier and its error mapping. Internal.
     route-auth.ts     DEFAULT_DOORS, createRouteAuth: authenticate, authorize, check.
@@ -283,10 +283,14 @@ carries a `code` but no `status`) is `SIGNATURE_UNAVAILABLE`: the signature coul
 
 A signature covers the SHA-256 of the body **bytes as received**. A body parsed then serialised again (key order,
 spacing, escapes, numbers) is not those bytes, and its signature fails. So the core takes `rawBody` (string or
-bytes) and never a parsed object; without one it hashes the empty string, which only a body-less request matches.
+bytes) and never a parsed object; without one it hashes the empty string. A body the core is not handed (a multipart
+upload, which no parser keeps and a file interceptor reads after the guard) is therefore verified as no body: a call
+that signed it is refused, and one signed over an empty body passes with a body nothing covers, unless the route closes
+the signed door (`doors: ["api-key", "internal"]`).
 
 - NestJS: `NestFactory.create(AppModule, { rawBody: true })` keeps `request.rawBody`, which the adapter passes on.
 - Express: `express.json({ verify: captureRawBody })` copies the bytes onto `req.rawBody` before parsing.
+- A multipart body is kept by neither: multer reads the stream itself and keeps no bytes.
 
 The path is `originalUrl` (Express keeps it whole under routers and prefixes) with its query, exactly as the caller
 signed it.

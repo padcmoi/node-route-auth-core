@@ -65,6 +65,10 @@ query exactly as sent (an empty path is `/`); `SHA-256(BODY)` the lowercase hex 
 digest of the empty string for no body. The byte-exact definition, the stored hash and the test vectors are the
 [wire contract of `@naskot/node-hmac-auth-core`](https://github.com/padcmoi/node-hmac-auth-core/blob/HEAD/docs/wire-contract.md).
 
+A body the application does not keep (a multipart upload) is verified as no body: the signature covers none of it. A
+file is sent with a key or from inside, and a route that takes one closes the signed door
+(`doors: ["api-key", "internal"]`), refusing a signed call `401 SIGNATURE_INVALID` or `403 DOOR_NOT_ALLOWED`.
+
 The signature is verified by the application's verifier (`initializeHmacHttpAuth(...)`), which also refuses a
 timestamp out of the allowed skew, a nonce already seen, an expired credential and an address the credential is not
 allowed from. The verifier receives the client addresses (`ip`, `ips`, the socket's) and `x-forwarded-for`.
@@ -157,16 +161,14 @@ right is read for it.
 
 ## OpenAPI
 
-Two security schemes, both `type: apiKey` in a header, listed as two separate requirements on a route: either one
-opens it.
+One security scheme, `type: apiKey` in a header, and one requirement on each route whose rule opens the key door:
 
 ```json
 {
-  "apiKey": { "type": "apiKey", "in": "header", "name": "X-Api-Key", "description": "..." },
-  "signedCall": { "type": "apiKey", "in": "header", "name": "x-client-id", "description": "..." }
+  "apiKey": { "type": "apiKey", "in": "header", "name": "X-Api-Key", "description": "..." }
 }
 ```
 
-`signedCall` names `x-client-id` because OpenAPI has no scheme for a request signature; its description lists the
-four headers and how `x-signature` is computed. Each route documents its 401, 403 and 503 answers with the codes above,
-and the rights it demands.
+A call cannot be signed from Swagger UI: a signed call has no scheme, and is left out of the OpenAPI document. It is
+still accepted wherever the route's rule lets it in, with the four headers of [Door 2](#door-2-signed-call). Each route
+documents the 401, 403 and 503 a key may get there, with the codes above, and the rights it demands.

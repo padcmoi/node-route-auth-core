@@ -933,7 +933,9 @@ was touched: only what their account holds changed.
   the instance.
 - **Raw body.** `express.json({ verify: captureRawBody })` runs before the routes. Give `express.text`,
   `express.urlencoded` or `express.raw` the same `verify` when signed calls send those bodies: a body no parser kept
-  is hashed as an empty one, and its signature fails (401 `SIGNATURE_INVALID`).
+  is hashed as an empty one: a call that signed it fails (401 `SIGNATURE_INVALID`), and one signed over an empty body
+  passes with a body nothing covers. Multer keeps no raw body: a route that takes a file takes
+  `auth.guard({ rights: [...], doors: ["api-key", "internal"] })`.
 - **Mount anywhere.** The path a signature covers is `originalUrl`, mount prefix and query included: a router may sit
   under any prefix.
 - **Trust proxy.** Behind a reverse proxy, set `trust proxy` so that `req.ip` is the client: a key's `allowedIps` are

@@ -808,6 +808,11 @@ void bootstrap();
 - **`rawBody: true`.** Nest keeps the bytes its JSON and URL-encoded parsers read on `request.rawBody`, and the guard
   hands them to the verifier. A body parsed then serialised again is not those bytes: without the option, a signed
   call with a body answers 401 `SIGNATURE_INVALID`. A parser added with `app.useBodyParser(...)` keeps them too.
+- **A file upload.** A multipart body has no parser that keeps it, and a `FileInterceptor` reads it after the guard: a
+  signed call there is verified as one without a body, so its signature covers none of the file. Give such a route
+  `@RouteAuth({ rights: [...], doors: ["api-key", "internal"] })` beside its
+  `@UseInterceptors(FileInterceptor("file"))`: a key and the internal door open it, a signed call is refused (401
+  `SIGNATURE_INVALID` when it signed the file, 403 `DOOR_NOT_ALLOWED` when it signed no body).
 - **The internal listener** serves the same Express instance on `INTERNAL_PORT` and stamps each request it hears;
   `isInternal` reads that stamp, which no header can set. A key or a signature presented through it is still judged
   as such: the internal door opens to a call that presents nothing.
@@ -817,9 +822,10 @@ void bootstrap();
 ## 7) Swagger
 
 Import the documented decorators from `@naskot/node-route-auth-core/nestjs/swagger`, the only entry that needs
-`@nestjs/swagger`. Each applies the guard and documents the route from the same rule: one security requirement per
-door a caller from outside comes through (`apiKey` or `signedCall`, either one opens the route), and the 401, 403 and
-503 answers led by their codes, the route's rights named under its 403 `ACCOUNT_RIGHT_MISSING`.
+`@nestjs/swagger`. Each applies the guard and documents the route from the same rule, for the API key alone: the
+`apiKey` requirement when the rule opens the key door, and the 401, 403 and 503 a key may get there, led by their
+codes, the route's rights named under its 403 `ACCOUNT_RIGHT_MISSING`. A call cannot be signed from Swagger UI: a
+signed call is accepted wherever the rule lets it in, and left out of the OpenAPI document.
 
 ```ts
 import { Controller, Get, HttpCode, Post } from "@nestjs/common";
@@ -828,7 +834,7 @@ import { RouteAuth } from "@naskot/node-route-auth-core/nestjs";
 
 @Controller()
 export class DocumentedServersController {
-  // Security: apiKey OR signedCall. 403 names servers:::view-servers under ACCOUNT_RIGHT_MISSING.
+  // Security: apiKey. 403 names servers:::view-servers under ACCOUNT_RIGHT_MISSING.
   @Get("servers")
   @DocumentedRequireRights("servers:::view-servers")
   servers() {
@@ -842,7 +848,8 @@ export class DocumentedServersController {
     return { pong: true };
   }
 
-  // Guarded and documented separately, the same rule given to both.
+  // Guarded and documented separately, the same rule given to both. No security requirement: a key is answered
+  // 403 DOOR_NOT_ALLOWED.
   @Post("system/shutdown")
   @HttpCode(200)
   @RouteAuth({ rights: ["system:::shutdown"], doors: ["hmac"] })
@@ -855,8 +862,14 @@ export class DocumentedServersController {
 
 `DocumentedRouteAuth(rule)` is `RouteAuth(rule)` plus `ApiRouteAuth(rule)`, `DocumentedRequireRights(...rights)` is
 `RequireRights(...rights)` plus `ApiRouteAuth({ rights })`: a route cannot be guarded without being documented as
-guarded. `addRouteAuthSecuritySchemes(builder)` (section 6) registers the two schemes the routes point at: `apiKey`
-(the `X-Api-Key` header) and `signedCall` (`x-client-id`, its description listing the four headers of a signed call).
+guarded. `addRouteAuthSecuritySchemes(builder)` (section 6) registers the one scheme the routes point at, `apiKey`
+(the `X-Api-Key` header).
+
+A route that documents its own 401, 403 or 503 keeps its model: the refusals of the rule are added to its description.
+Put the documented decorator above the route's own response decorators (TypeScript applies a method's decorators from
+the bottom up, so it runs last), where this holds on every version of `@nestjs/swagger`; below them, it holds from
+`@nestjs/swagger` 11.3, which merges two answers of one status (before 11.3, the route's answer replaces the refusals
+of the rule).
 
 ## 8) Refusals
 
@@ -900,7 +913,8 @@ or what the application's exception filter decides.
   `API_KEY_ENTRY_RIGHTS`, `ACCOUNT_RIGHTS_URL`, `ACCOUNT_RIGHTS_TOKEN`, `HMAC_ALLOWED_CLIENT_IDS`, the HMAC store
   (`REDIS_URL`, `HMAC_NAMESPACE`, `HMAC_SECRET_TOKEN`), `PORT`, `INTERNAL_PORT`, `TRUST_PROXY`. The library reads none
   of them.
-- `rawBody: true` is required as soon as a signed call carries a body.
+- `rawBody: true` is required as soon as a signed call carries a JSON or URL-encoded body; a route that takes a file
+  closes the signed door (`doors: ["api-key", "internal"]`, section 6).
 - `isInternal` must come from a stamp the internal listener sets, never from a header; the internal port is never
   published to a host.
 - Keys and rights are read at every keyed call; give the resolver a timeout. A failed read is remembered for
