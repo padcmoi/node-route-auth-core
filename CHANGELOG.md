@@ -1,32 +1,30 @@
-# CHANGELOG
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [1.0.0-rc.2] - 2026-11-30
 
 ### Fixed
 
-- `RouteAuthGuard` puts the caller on `request.routeCaller` before it checks the route's rule, so a call refused for a right or a door still names who was refused.
+- The guard puts the caller on the request before it checks the route's rule, so a refusal for a right or a door still names who was refused _(nestjs)_ [e880362](https://github.com/padcmoi/node-route-auth-core/commit/e880362467aa3cab60242875652e994999248eb1) (30-11-2026)
 
 ## [1.0.0-rc.1] - 2026-11-30
 
-First release: one route = an API key, held to its own ACL and never above its account, OR an HMAC signed call with full rights, OR the application's internal door.
-
 ### Added
 
-- Framework-agnostic core `createRouteAuth(options)` with `authenticate`, `authorize` and `check`; the doors `api-key`, `hmac` and `internal` tried in that order, `DEFAULT_DOORS`.
-- API-key door: lookup by prefix through the application's `ApiKeyStore`, constant-time secret comparison, revoked, disabled, expired and IP allowlist checks all answered by the same `API_KEY_INVALID`, `API_KEY_WITHOUT_ACCOUNT` for a key whose account is gone.
-- Per-key ACL never above its account: rights read at every keyed call through `KeyRightsResolver`, the key holds its granted rights that its account also holds, `entryRights` checked against the account, unreadable rights refused with a 503 and remembered for `unreadableTtlMs` (default 5000 ms).
-- HMAC signed-call door through `@naskot/node-hmac-auth-core` (`SignatureVerifier`): full rights for the client ids of `allowedClientIds`, verifier errors mapped to `SIGNATURE_INVALID`, `SIGNATURE_REFUSED` and `SIGNATURE_UNAVAILABLE`, `SIGNED_CLIENT_NOT_ALLOWED` for any other client id.
-- Internal door for the requests the application marks `internal`, and `INTERNAL_ONLY` / `DOOR_NOT_ALLOWED` for the routes that restrict their doors.
-- `RouteAuthError`, `isRouteAuthError` and `ROUTE_AUTH_CODES`: 11 codes with their HTTP statuses and a `{ code, message }` body.
-- Helpers `parseApiKey`, `sha256PepperHasher` (the hash boilerplate-nest-nuxt stores), `hmacSha256PepperHasher`, `secretMatches`, `ipAllowed`, `headerValue` and `isSignedRequest`.
-- OpenAPI security schemes `API_KEY_SCHEME`, `SIGNED_CALL_SCHEME` and `routeAuthSecuritySchemes`.
-- NestJS adapter `@naskot/node-route-auth-core/nestjs`: global `RouteAuthModule.forRoot` / `forRootAsync`, `RouteAuthService`, `RouteAuthGuard`, decorators `RouteAuth`, `RequireRights`, `InternalOnly`, `CurrentCaller`, tokens `ROUTE_AUTH`, `ROUTE_AUTH_NEST_OPTIONS`, `ROUTE_RULE_METADATA`.
-- Swagger helpers `@naskot/node-route-auth-core/nestjs/swagger`: `ApiRouteAuth`, `DocumentedRouteAuth`, `DocumentedRequireRights` and `addRouteAuthSecuritySchemes`.
-- Express adapter `@naskot/node-route-auth-core/express`: `routeAuthMiddleware`, `expressRequestOf`, `captureRawBody` and structural request, response and next types.
-- End-to-end POC in `poc/` (`docker compose up --build`): a NestJS target and a client that plays eight sections of cases and exits 0 only when every case answers as expected.
-- POC proof that an API key or a signed call opens a route, and that a route's right lets a key through only when it was given to it, while a signed call always passes.
-- POC proof that every key belongs to an account and opens nothing once that account is gone (`API_KEY_WITHOUT_ACCOUNT`), while a signed caller belongs to none and holds every right, even one no account holds.
-- POC proof that a key holds its account's rights or fewer, never more, and loses a right at its very next call once its account does, then gets it back with it.
-- POC proof of the refusals of signed calls and keys that do not verify (`SIGNED_CLIENT_NOT_ALLOWED`, `SIGNATURE_INVALID`, `API_KEY_INVALID`) and of the internal door (`INTERNAL_ONLY`).
-- POC proof that a rule on the controller and another on the handler check a request once: Nest runs the guard twice, and a signed call still passes, its nonce spent once.
-- Documentation: README, `docs/nestjs.md`, `docs/express.md`, `docs/architecture.md`, `docs/wire-contract.md`, `docs/boilerplate-nest-nuxt.md` (the five rules as the boilerplate lives them, and the modules that provide its key store, rights resolver and verifier) and the 1.0.0-rc.1 release notes.
+- Docker scenario proving every rule of keys, accounts and signed calls, 29 cases _(poc)_ [66be4dd](https://github.com/padcmoi/node-route-auth-core/commit/66be4dd85038ae669a397c1444ab0a1a1732f709) (30-11-2026)
+- RouteAuthMiddleware, expressRequestOf and captureRawBody _(express)_ [3429e5f](https://github.com/padcmoi/node-route-auth-core/commit/3429e5fd7b9cad71931c53540dca10c3ccdf058a) (30-11-2026)
+- RouteAuthModule, RouteAuthService, RouteAuthGuard, the RouteAuth, RequireRights, InternalOnly and CurrentCaller decorators, and Swagger helpers _(nestjs)_ [8ba2d8f](https://github.com/padcmoi/node-route-auth-core/commit/8ba2d8f070933727de73644f7fa57c49d6b7b67d) (30-11-2026)
+- Framework-agnostic route auth: an API key held to its own ACL within its account, or an HMAC signed call with every right _(core)_ [1a29421](https://github.com/padcmoi/node-route-auth-core/commit/1a29421208123fbf3204e41de3a4395ac807bd77) (30-11-2026)
+
+### Changed
+
+- The three doors, the rights, the helpers, the NestJS guard and module, Swagger and Express [7195e40](https://github.com/padcmoi/node-route-auth-core/commit/7195e4080fae63383a9d0f1e3cbdad37c7812584) (30-11-2026)
+- Configure the package: name, subpath exports, peers, dependencies, build and decorators [a25177f](https://github.com/padcmoi/node-route-auth-core/commit/a25177f0bce990187e041b35826785d74092ccf3) (30-11-2026)
+- Initialize develop [a6e09d8](https://github.com/padcmoi/node-route-auth-core/commit/a6e09d8e6babd73892be6b7aec80a43b54ee75cc) (30-11-2026)
+  [unreleased]: https://github.com/padcmoi/node-route-auth-core/compare/1.0.0-rc.2...HEAD
+  [1.0.0-rc.2]: https://github.com/padcmoi/node-route-auth-core/compare/1.0.0-rc.1...1.0.0-rc.2
+  [1.0.0-rc.1]: https://github.com/padcmoi/node-route-auth-core/releases/tag/1.0.0-rc.1
